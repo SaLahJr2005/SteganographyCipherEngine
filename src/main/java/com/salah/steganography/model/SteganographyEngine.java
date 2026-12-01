@@ -66,4 +66,55 @@ public class SteganographyEngine {
 
         return stegoImage;
     }
+
+    /**
+     * Extracts the hidden byte array from the Blue channel LSBs of the image.
+     */
+    public byte[] extract(BufferedImage stegoImage) {
+        if (stegoImage == null) {
+            throw new IllegalArgumentException("Image cannot be null.");
+        }
+
+        int totalPixels = stegoImage.getWidth() * stegoImage.getHeight();
+        if (totalPixels < LENGTH_HEADER_BYTES * 8) {
+            throw new IllegalArgumentException("Image is too small to contain hidden data.");
+        }
+
+        // 1. Read the first 4 bytes (pixels 0..31) to find out how long the message is
+        byte[] lengthBytes = readBytes(stegoImage, 0, LENGTH_HEADER_BYTES);
+        int messageLength = ByteBuffer.wrap(lengthBytes).getInt();
+
+        // 2. Sanity check: if the image has no hidden message, messageLength will be random garbage
+        if (messageLength <= 0 || messageLength > calculateMaxCapacity(stegoImage)) {
+            throw new IllegalArgumentException("No valid hidden data found in this image.");
+        }
+
+        // 3. Read the actual encrypted message starting right after the 32 header pixels
+        return readBytes(stegoImage, LENGTH_HEADER_BYTES * 8, messageLength);
+    }
+
+    /**
+     * Helper that reads 'numBytes' consecutive bytes from the image's Blue LSBs,
+     * starting at 'startPixel'.
+     */
+    private byte[] readBytes(BufferedImage image, int startPixel, int numBytes) {
+        byte[] result = new byte[numBytes];
+        int width = image.getWidth();
+        int pixelIndex = startPixel;
+
+        for (int i = 0; i < numBytes; i++) {
+            int currentByte = 0;
+            for (int bit = 0; bit < 8; bit++) {
+                int x = pixelIndex % width;
+                int y = pixelIndex / width;
+
+                int lsb = image.getRGB(x, y) & 1;       // Grab only the last bit (0 or 1)
+                currentByte = (currentByte << 1) | lsb; // Shift left to make room, then drop the bit in
+                pixelIndex++;
+            }
+            result[i] = (byte) currentByte;
+        }
+
+        return result;
+    }
 }
